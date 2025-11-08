@@ -1,0 +1,217 @@
+
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>AquaFeedAdvisor - Prototype</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width:900px;margin:20px auto;padding:10px;}
+    .card { border:1px solid #ddd;padding:12px;margin:8px 0;border-radius:8px;}
+    label {display:block;margin-top:8px;}
+  </style>
+</head>
+<body>
+  <h1 id="app_title">AquaFeedAdvisor (Prototype)</h1>
+
+  <div id="login" class="card">
+    <h3 id="login_title">Login (prototype)</h3>
+    <input id="username" placeholder="username (farmer1/officer1)" id="username_input"/>
+    <button onclick="login()">Login</button>
+    <div id="login_status"></div>
+  </div>
+
+  <div id="main" style="display:none;">
+    <div class="card">
+      <label><span id="lang_label">Language:</span>
+        <select id="lang" onchange="setLang()">
+          <option value="en">English</option>
+          <option value="te">Telugu</option>
+        </select>
+      </label>
+      <div id="welcome"></div>
+    </div>
+
+    <div class="card">
+      <h3>Upload previous feed history (JSON)</h3>
+      <textarea id="history" rows="6" style="width:100%;">[{"date":"2025-10-01","feed_amount_kg":1.2,"mortality_pct":0.5,"weight_avg_grams":30}]</textarea>
+      <button onclick="uploadHistory()">Get suggestion</button>
+      <pre id="suggestion_out"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Schedule notification</h3>
+      <label>Time (ISO): <input id="sched_time" value=""></label>
+      <label>Message: <input id="sched_msg" value="Feed at scheduled time"></label>
+      <button onclick="schedule()">Schedule</button>
+      <pre id="sched_out"></pre>
+      <small>Note: This prototype stores schedules; delivering SMS requires backend cron/worker and SMS credentials.</small>
+    </div>
+
+    <div class="card">
+      <h3>Send Doubt (text or voice)</h3>
+      <textarea id="doubt_text" rows="3" style="width:100%"></textarea>
+      <div>
+        <button id="recordBtn" onclick="toggleRecord()">Record Voice</button>
+        <audio id="recorded" controls></audio>
+      </div>
+      <button onclick="sendDoubt()">Send Doubt</button>
+      <pre id="doubt_out"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Upload Water Report (JSON)</h3>
+      <textarea id="water" rows="6" style="width:100%;">{"pH":7.5,"dissolved_oxygen_mg_l":5.2,"ammonia_mg_l":0.1,"turbidity_NTU":10}</textarea>
+      <button onclick="analyzeWater()">Analyze</button>
+      <pre id="water_out"></pre>
+    </div>
+
+    <div class="card">
+      <h3>Voice Assist</h3>
+      <button onclick="speak('Hello farmer, this is your system.')" >Speak (TTS)</button>
+    </div>
+  </div>
+
+<script>
+
+const I18N = {
+  en: {
+    title: 'AquaFeedAdvisor (Prototype)',
+    login: 'Login (prototype)',
+    username_placeholder: 'username (farmer1/officer1)',
+    language_label: '<span id="lang_label">Language:</span>',
+    upload_history: 'Upload previous feed history (JSON)',
+    schedule_notification: 'Schedule notification',
+    send_doubt: 'Send Doubt (text or voice)',
+    water_report: 'Upload Water Report (JSON)',
+    voice_assist: 'Voice Assist',
+    record: 'Record Voice',
+    stop_record: 'Stop Recording',
+    speak: 'Speak (TTS)'
+  },
+  te: {
+    title: 'ఆక్వా ఫీడ్‌అడ్వైజర్ (ప్రోటోటైప్)',
+    login: 'లాగిన్ (పరీక్ష)' ,
+    username_placeholder: 'వాడుకరి పేరు (farmer1/officer1)',
+    language_label: 'భాష:',
+    upload_history: 'మునుపటి ఫీడ్ చరిత్ర (JSON) అప్లోడ్ చేయండి',
+    schedule_notification: 'నోటిఫికేషన్ షెడ్యూల్ చేయండి',
+    send_doubt: 'సందేహం పంపండి (పాఠ్యం లేదా వోయిస్)',
+    water_report: 'వాటర్ రిపోర్ట్ (JSON) అప్లోడ్ చేయండి',
+    voice_assist: 'వాయిస్ సహాయం',
+    record: 'వాయిస్ రికార్డ్ చేయండి',
+    stop_record: 'రికార్డింగ్ నిలిపివేయండి',
+    speak: 'మాట్లాడు (TTS)'
+  }
+};
+
+let token = null;
+let recorder, audioBlob;
+
+function login(){
+  const username = document.getElementById('username').value;
+  fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username})})
+    .then(r=>r.json()).then(j=>{
+      if(j.ok){
+        token = j.token;
+        document.getElementById('login').style.display='none';
+        document.getElementById('main').style.display='block';
+        document.getElementById('welcome').innerText = 'Logged in as ' + username + ' ('+j.user.role+')';
+      } else {
+        document.getElementById('login_status').innerText = 'Login failed';
+      }
+    })
+}
+
+function setLang(){
+  const lang = document.getElementById('lang').value;
+  fetch('/api/set_language', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token, language:lang})});
+  // minimal i18n: change some UI words (for prototype only)
+  if(lang === 'te'){
+    document.getElementById('welcome').innerText += ' - తెలుగు ఎంపిక చేసారు';
+  }
+}
+
+function uploadHistory(){
+  const h = JSON.parse(document.getElementById('history').value || '[]');
+  fetch('/api/upload_history', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({history:h})})
+    .then(r=>r.json()).then(j=>{ document.getElementById('suggestion_out').innerText = JSON.stringify(j, null, 2);})
+}
+
+function schedule(){
+  const time_iso = document.getElementById('sched_time').value || new Date().toISOString();
+  const message = document.getElementById('sched_msg').value;
+  fetch('/api/schedule_notification', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token, time_iso, message})})
+    .then(r=>r.json()).then(j=>{ document.getElementById('sched_out').innerText = JSON.stringify(j, null, 2);})
+}
+
+async function sendDoubt(){
+  let text = document.getElementById('doubt_text').value;
+  let voice_b64 = null;
+  if(audioBlob){
+    const arr = await audioBlob.arrayBuffer();
+    const b64 = arrayBufferToBase64(arr);
+    voice_b64 = b64;
+  }
+  fetch('/api/send_doubt', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token, text, voice_b64})})
+    .then(r=>r.json()).then(j=>{ document.getElementById('doubt_out').innerText = JSON.stringify(j, null, 2);})
+}
+
+function arrayBufferToBase64(buffer) {
+  let binary = '';
+  const bytes = new Uint8Array(buffer);
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i++) binary += String.fromCharCode(bytes[i]);
+  return window.btoa(binary);
+}
+
+// Simple voice recorder (MediaRecorder)
+async function toggleRecord(){
+  if(!recorder){
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    recorder = new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = e=>chunks.push(e.data);
+    recorder.onstop = ()=>{ audioBlob = new Blob(chunks,{type:'audio/wav'}); document.getElementById('recorded').src = URL.createObjectURL(audioBlob); };
+    recorder.start();
+    document.getElementById('recordBtn').innerText = 'Stop Recording';
+  } else {
+    recorder.stop();
+    recorder = null;
+    document.getElementById('recordBtn').innerText = 'Record Voice';
+  }
+}
+
+function analyzeWater(){
+  const report = JSON.parse(document.getElementById('water').value || '{}');
+  fetch('/api/analyze_water', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({report})})
+    .then(r=>r.json()).then(j=>{ document.getElementById('water_out').innerText = JSON.stringify(j, null, 2);})
+}
+
+function speak(text){
+  if('speechSynthesis' in window){
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = document.getElementById('lang').value === 'te' ? 'te-IN' : 'en-US';
+    speechSynthesis.speak(u);
+  } else alert('TTS not supported');
+}
+
+
+function applyI18n(lang){
+  const d = I18N[lang] || I18N.en;
+  document.getElementById('app_title').innerText = d.title;
+  document.getElementById('login_title').innerText = d.login;
+  document.getElementById('username_input').placeholder = d.username_placeholder;
+  document.getElementById('lang_label').innerText = d.language_label;
+  document.getElementById('recordBtn').innerText = d.record;
+  // set other labels if needed
+}
+
+document.addEventListener('DOMContentLoaded', ()=>{
+  const langSel = document.getElementById('lang');
+  applyI18n(langSel.value);
+  langSel.addEventListener('change', ()=>{ applyI18n(langSel.value); });
+});
+
+</script>
+</body>
+</html>

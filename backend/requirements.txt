@@ -1,0 +1,10 @@
+Flask
+flask_cors
+python-dotenv
+pyjwt
+pandas
+apscheduler
+twilio
+celery[redis]
+redis
+pywebpush
